@@ -1,6 +1,6 @@
 /* Réseau d'abord, cache en secours : toujours à jour en ligne, utilisable hors ligne. */
-const CACHE = "cotelog-v1";
-const FILES = ["./", "calc.js", "charts.js", "app.js", "style.css", "figtree.woff2", "icon.svg", "icon-192.png", "manifest.webmanifest"];
+const CACHE = "cotelog-v3";
+const FILES = ["./", "calc.js", "charts.js", "teams-data.js", "players-data.js", "teams.js", "app.js", "style.css", "figtree.woff2", "icon.svg", "icon-192.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -1,6 +1,6 @@
 (function () {
   "use strict";
-  const C = globalThis.Calc, { line, columns, hideTip } = globalThis.Charts;
+  const C = globalThis.Calc, { line, columns, hideTip } = globalThis.Charts, T = globalThis.Teams;
   const KEY = "cotelog.v1";
   const SPORTS = ["Football", "Tennis", "Basketball", "Rugby", "Handball", "Volley-ball", "Hockey sur glace", "Football américain", "Baseball", "MMA", "Boxe", "Cyclisme", "Formule 1", "Golf", "Hippisme", "E-sport", "Autre"];
   const MARKETS = ["Résultat (1N2)", "Vainqueur", "Double chance", "Plus / moins", "Handicap", "Les deux équipes marquent", "Buteur", "Score exact", "Mi-temps", "Longue durée", "Performance joueur"];
@@ -36,9 +36,46 @@
     return s;
   }
 
+  /* Une pastille par sport : [fond, trait, tracés] */
+  const CIRCLE = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18";
+  const BALLS = {
+    Football: ["#1c9c62", "#fff", CIRCLE + "M12 8.2l3.7 2.7l-1.4 4.3h-4.6l-1.4-4.3zM12 8.2V3M15.7 10.9l4.8-1.7M14.3 15.2l3 4M9.7 15.2l-3 4M8.3 10.9l-4.8-1.7"],
+    Tennis: ["#d4f23f", "#0d2420", CIRCLE + "M5.8 5.5c3.6 3.6 3.6 9.4 0 13M18.2 5.5c-3.6 3.6-3.6 9.4 0 13"],
+    Basketball: ["#f58634", "#2b1204", CIRCLE + "M3 12h18M12 3v18M5.8 5.5c3.6 3.6 3.6 9.4 0 13M18.2 5.5c-3.6 3.6-3.6 9.4 0 13"],
+    Rugby: ["#9c5a33", "#fff", "M4 20c-2-8 4-18 16-16c2 8-4 18-16 16zM9 15l6-6M10 11.5l2.5 2.5M12.5 9l2.5 2.5"],
+    "Football américain": ["#7b3f20", "#fff", "M4 20c-2-8 4-18 16-16c2 8-4 18-16 16zM9 15l6-6M10 11.5l2.5 2.5M12.5 9l2.5 2.5"],
+    Handball: ["#e0529c", "#fff", CIRCLE + "M3.5 9.5c6 0 10 4 11 11M9 3.5c0 6 4 10 12 10"],
+    "Volley-ball": ["#ffd23f", "#2b2104", CIRCLE + "M12 12V3M12 12l7.8 4.5M12 12l-7.8 4.5M8 4c-2 5-1 9 0 10.3M20.8 10.5c-4-3.6-7-4.5-8.8-4.5M8 20c5 .5 9-2 9.9-4.6"],
+    Multisport: ["#6c5ce0", "#fff", "M12 4l8 4.5l-8 4.5l-8-4.5zM4 12.5l8 4.5l8-4.5M4 16.5l8 4.5l8-4.5"],
+  };
+  const OTHER = ["#1f86c2", "#fff", "M7 4h10v5a5 5 0 0 1-10 0zM7 5H4c0 4 1.5 5 3.5 5M17 5h3c0 4-1.5 5-3.5 5M12 14v4M8.5 20h7"];
+  function ball(sport) {
+    const [c, i, d] = BALLS[sport] || OTHER, s = icon("plus");
+    s.firstChild.setAttribute("d", d);
+    s.removeAttribute("class");
+    return h("span", { class: "ball", "aria-hidden": "true", style: `--c:${c};--i:${i}` }, s);
+  }
+
+  const logoKey = (name, sport) => { const t = T.find(name, sport); return `${sport}|${T.norm(t ? t.name : name)}`; };
+  function crest(name, sport) {
+    const own = state.logos[logoKey(name, sport)];
+    if (own) return h("img", { class: "crest", src: own, alt: "" });
+    const file = T.find(name, sport)?.logo, drawn = () => T.crest(name, sport);
+    if (!file) return drawn();
+    const img = h("img", { class: "crest", src: globalThis.LOGO_FILES?.[file] || `./logos/${file}`, alt: "", loading: "lazy" });
+    img.addEventListener("error", () => img.replaceWith(drawn()), { once: true });
+    return img;
+  }
+  /** Blasons des deux équipes si l'une est connue, sinon pastille du sport. */
+  function emblem(b) {
+    const pair = T.split(b.event);
+    return pair && pair.some((n) => T.find(n, b.sport) || state.logos[logoKey(n, b.sport)])
+      ? h("span", { class: "duo", "aria-hidden": "true" }, pair.map((n) => crest(n, b.sport))) : ball(b.sport);
+  }
+
   /* ---------- État ---------- */
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const blank = () => ({ version: 1, currency: "EUR", bankrolls: [], bets: [] });
+  const blank = () => ({ version: 1, currency: "EUR", bankrolls: [], bets: [], logos: {} });
   const str = (v) => (typeof v === "string" ? v : "");
   const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
   const DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
@@ -60,7 +97,8 @@
       ...texts(b, ["sport", "competition", "event", "selection", "market", "bookmaker", "tipster", "note"]),
       legs: (Array.isArray(b.legs) ? b.legs : []).filter((l) => l && l.odds > 0).map((l) => ({ ...texts(l, ["sport", "competition", "event", "selection"]), odds: Number(l.odds), status: status(l.status) })),
     }));
-    return { version: 1, currency: CURRENCIES[raw.currency] ? raw.currency : "EUR", bankrolls, bets };
+    const logos = Object.fromEntries(Object.entries(raw.logos || {}).filter(([, v]) => /^data:image\/(png|webp);base64,[\w+/=]+$/.test(v)));
+    return { version: 1, logos, currency: CURRENCIES[raw.currency] ? raw.currency : "EUR", bankrolls, bets };
   }
 
   let state = blank(), corrupted = false;
@@ -164,7 +202,7 @@
       filterBar(),
       !state.bets.length ? empty("Aucun pari enregistré", "Ajoute ton premier pari : les statistiques apparaîtront ici.", addButton()) :
       !bets.length ? empty("Aucun pari ne correspond", "Élargis la période ou retire un filtre.") : [
-        h("section", { class: "card hero" },
+        h("section", { class: "card hero pitch" },
           h("div", {},
             h("p", { class: "muted" }, "Profit net"),
             h("p", { class: "big " + tone(s.profit) }, signed(s.profit)),
@@ -178,7 +216,7 @@
             days.length ? line(days, { fmt: signed, axis, date: (d) => fdate(d), label: `Profit cumulé, du ${fdate(days[0].day)} au ${fdate(days.at(-1).day)} : ${signed(s.profit)}` })
               : h("p", { class: "muted" }, "La courbe démarre dès qu'un pari est réglé."))),
         h("dl", { class: "tiles" },
-          tile("ROI", pct(s.roi, true), "profit / mises", tone(s.roi)),
+          tile("ROI", pct(s.roi, true), "profit / mises"),
           tile("Réussite", pct(s.hitRate), `${s.wins} gagnés, ${s.losses} perdus`),
           tile("Cote moyenne", odd(s.avgOdds), "paris réglés"),
           tile("Mise moyenne", s.avgStake == null ? "–" : money(s.avgStake), "hors freebets")),
@@ -211,10 +249,11 @@
     const sub = [b.event && b.selection, b.sport, b.competition, b.bookmaker, b.tipster && `par ${b.tipster}`, b.live && "live", b.freebet && "freebet"].filter(Boolean).join(" · ");
     return h("article", { class: "ticket" },
       h("button", { class: "body", type: "button", onclick: () => betForm(b) },
-        h("span", { class: "sr" }, "Modifier : "),
+        emblem(b),
+        h("div", { class: "txt" }, h("span", { class: "sr" }, "Modifier : "),
         h("div", { class: "title" }, titleOf(b)),
         sub && h("div", { class: "sub" }, sub),
-        b.legs.length ? h("ol", {}, b.legs.map((l) => h("li", {}, h("span", { class: "tag " + l.status }, h("span", { class: "sr" }, C.STATUS[l.status])), h("span", {}, [l.event, l.selection].filter(Boolean).join(" : ") || "Sélection"), h("span", { class: "num muted" }, odd(l.odds)))) ) : null),
+        b.legs.length ? h("ol", {}, b.legs.map((l) => h("li", {}, h("span", { class: "tag " + l.status }, h("span", { class: "sr" }, C.STATUS[l.status])), h("span", {}, [l.event, l.selection].filter(Boolean).join(" : ") || "Sélection"), h("span", { class: "num muted" }, odd(l.odds)))) ) : null)),
       h("div", { class: "stub" },
         h("span", { class: "tag " + b.status }, C.STATUS[b.status]),
         h("strong", { class: "num " + (open ? "" : tone(p)) }, open ? money(b.stake) : signed(p)),
@@ -281,7 +320,7 @@
         h("div", { class: "rows" },
           h("div", { class: "row cap" }, h("span", {}, C.DIMENSIONS[view.dim].label), h("span"), h("span", {}, "Profit"), h("span", {}, "ROI")),
           rows.map((r) => h("div", { class: "row" },
-            h("div", {}, h("b", {}, r.name), h("span", { class: "small muted" }, `${plural(r.count, "pari")} · ${pct(r.hitRate)} réussis · cote ${odd(r.avgOdds)}`)),
+            h("div", { class: "named" }, view.dim === "sport" ? ball(r.name) : null, h("div", {}, h("b", {}, r.name), h("span", { class: "small muted" }, `${plural(r.count, "pari")} · ${pct(r.hitRate)} réussis · cote ${odd(r.avgOdds)}`))),
             h("div", { class: "dv", "aria-hidden": "true", style: `--zero:${zero}%` },
               r.profit ? h("i", { class: r.profit < 0 ? "n" : "p", style: r.profit < 0 ? `right:${100 - zero}%;width:${(-r.profit / span) * 100}%` : `left:${zero}%;width:${(r.profit / span) * 100}%` }) : null),
             h("span", { class: "num " + tone(r.profit) }, signed(r.profit)),
@@ -337,6 +376,7 @@
             h("span", {}, m.amount > 0 ? "Dépôt" : "Retrait", h("span", { class: "muted" }, `, ${fdate(m.date)}`)), h("span", { class: "num", style: "margin-left:auto" }, signed(m.amount)),
             h("button", { class: "btn icon", "aria-label": "Supprimer ce mouvement", onclick: () => commit((st) => { const t = st.bankrolls.find((x) => x.id === b.id); t.moves = t.moves.filter((x) => x.id !== m.id); }, "Mouvement supprimé", true) }, icon("close"))))) : null);
       })),
+      logoCard(),
       h("section", { class: "card bk" }, h("h2", {}, "Données"),
         h("p", { class: "muted" }, "Tes paris sont enregistrés uniquement dans ce navigateur. Télécharge régulièrement une sauvegarde, elle permet aussi de passer sur un autre appareil."),
         h("div", { class: "acts" },
@@ -347,15 +387,38 @@
           h("button", { class: "btn", onclick: () => pickFile(".csv,text/csv,text/plain", importCSV) }, "Importer un CSV")),
         h("label", { class: "f", style: "max-width:280px" }, h("span", {}, "Devise"), select("Devise", Object.entries(CURRENCIES), state.currency, (v) => commit((s) => { s.currency = v; }, "Devise modifiée (les montants ne sont pas convertis)"))),
         h("div", {}, h("button", { class: "btn danger", onclick: () => confirmBox("Tout effacer ?", "Toutes les bankrolls et tous les paris seront supprimés de cet appareil.", "Tout effacer", () => commit((s) => Object.assign(s, blank()), "Données effacées", true)) }, "Tout effacer"))),
+      h("p", { class: "small muted" }, "Logos : TheSportsDB et football-logos.cc, propriété de leurs clubs. Joueurs : transfermarkt-datasets (CC0). Cotelog n'est affilié à aucun club ni championnat."),
       h("p", { class: "small muted" }, "Les jeux d'argent comportent des risques : endettement, dépendance, isolement. En France, Joueurs Info Service répond au 09 74 75 13 13 (appel non surtaxé)."),
     ];
+  }
+
+  /** Remplacer un blason par une image de son choix. */
+  function logoCard() {
+    const groups = Object.keys(T.TEAMS), known = (sport) => Object.keys(T.TEAMS).filter((g) => T.TEAMS[g][0].sport === sport).flatMap((g) => T.TEAMS[g].map((t) => t.name));
+    const sports = [...new Set([...groups.map((g) => T.TEAMS[g][0].sport), ...SPORTS])];
+    const list = h("datalist", { id: "dl-team" }), name = h("input", { list: "dl-team", placeholder: "Lyon" });
+    const fill = (s) => list.replaceChildren(...known(s).map((n) => h("option", { value: n })));
+    const sport = select("Sport", sports.map((s) => [s, s]), "Football", fill);
+    fill("Football");
+    const own = Object.entries(state.logos);
+    return h("section", { class: "card bk" }, h("h2", {}, "Logos des équipes"),
+      h("p", { class: "muted" }, "Une équipe n'a pas son logo, ou il a changé ? Ajoute l'image de ton choix."),
+      h("div", { class: "fields" }, field("Sport", sport), field("Équipe", name)), list,
+      h("div", {}, h("button", { class: "btn", onclick: () => {
+        if (!name.value.trim()) return fail(name, "Indique l'équipe").focus();
+        const key = logoKey(name.value, sport.value), label = name.value.trim();
+        pickImage((data) => commit((s) => { s.logos[key] = data; }, `Logo ajouté : ${label}`, true));
+      } }, "Choisir une image")),
+      own.length ? h("ul", { class: "moves" }, own.map(([k, src]) => h("li", {}, h("img", { class: "crest", src, alt: "" }), h("span", { style: "flex:1;text-transform:capitalize" }, k.split("|")[1]),
+        h("button", { class: "btn icon", "aria-label": `Retirer le logo ${k.split("|")[1]}`, onclick: () => commit((s) => { delete s.logos[k]; }, "Logo retiré", true) }, icon("close"))))) : null);
   }
 
   function welcome() {
     const name = h("input", { value: "Ma bankroll", maxlength: 40 }), capital = h("input", { inputmode: "decimal", placeholder: "500" });
     const err = h("em", { role: "alert" });
-    return h("main", { class: "welcome", id: "main" },
+    return h("main", { class: "welcome pitch", id: "main" }, h("div", {},
       h("div", { class: "brand", style: "padding:0" }, h("img", { src: "./icon.svg", alt: "" }), "Cotelog"),
+      h("div", { class: "balls" }, ["Football", "Tennis", "Basketball", "Rugby", "Volley-ball"].map(ball)),
       h("div", {}, h("h1", {}, "Suis tes paris, vois ce qui rapporte vraiment"), h("p", { class: "muted", style: "margin-top:10px" }, "Indique la somme que tu réserves aux paris. Tout reste sur ton appareil, sans compte à créer.")),
       corrupted ? h("p", { class: "banner" }, "Les données enregistrées étaient illisibles. Si tu as une sauvegarde, restaure-la ci-dessous.") : null,
       h("form", { class: "card bk", novalidate: true, onsubmit: (e) => {
@@ -369,7 +432,7 @@
         h("button", { class: "btn main" }, "Commencer")),
       h("div", { class: "acts" },
         h("button", { class: "btn", onclick: loadDemo }, "Essayer avec des données d'exemple"),
-        h("button", { class: "btn", onclick: () => pickFile(".json,application/json", restore) }, "Restaurer une sauvegarde")));
+        h("button", { class: "btn", onclick: () => pickFile(".json,application/json", restore) }, "Restaurer une sauvegarde"))));
   }
 
   /* ---------- Fenêtres ---------- */
@@ -403,20 +466,99 @@
     const statuses = (omit) => Object.entries(C.STATUS).filter(([k]) => k !== omit);
     const sportSelect = (v) => { const all = v && !SPORTS.includes(v) ? [v, ...SPORTS] : SPORTS; return select("Sport", all.map((s) => [s, s]), v, () => {}); };
 
-    const legRow = (l = {}) => ({
+    const legRow = (l = {}) => {
+     const r = {
       sport: sportSelect(l.sport || "Football"),
       competition: h("input", { value: l.competition || "", list: "dl-comp", placeholder: "Ligue 1" }),
       event: h("input", { value: l.event || "", placeholder: "Lyon - Nantes" }),
       selection: h("input", { value: l.selection || "", placeholder: "Lyon gagne" }),
       odds: dec(l.odds, "1,85", { oninput: () => recalc() }),
       status: select("Résultat", statuses("cashout"), l.status || "pending", () => { status.value = C.comboStatus(readLegs()); sync(); }),
-    });
+     };
+     r.zone = h("div", { class: "pickzone" });
+     r.open = !bet && !l.event;
+     r.sport.addEventListener("change", () => { r.group = null; drawPicker(r); });
+     r.event.addEventListener("input", () => drawPicks(r));
+     r.selection.addEventListener("input", () => drawPicks(r));
+     r.teams = h("div", {}); r.picks = h("div", {});
+     r.zone.append(r.teams, r.picks);
+     drawPicker(r);
+     return r;
+    };
+    /** Étape 1 : toucher les deux équipes. */
+    function drawPicker(r) {
+      const sport = r.sport.value, groups = Object.keys(T.TEAMS).filter((g) => T.TEAMS[g][0].sport === sport);
+      if (!groups.length) r.teams.replaceChildren();
+      else if (!r.open) r.teams.replaceChildren(h("button", { class: "btn", type: "button", onclick: () => { r.open = true; r.home = null; drawPicker(r); } }, r.event.value ? "Changer les équipes" : "Choisir les équipes"));
+      else {
+        r.group = groups.includes(r.group) ? r.group : groups[0];
+        r.teams.replaceChildren(...[
+          h("p", { class: "ask", "aria-live": "polite" }, r.home ? ["Contre qui joue ", h("strong", {}, r.home), " ?"] : "Touche l'équipe à domicile"),
+          groups.length > 1 ? seg("Championnat", groups.map((g) => [g, g]), r.group, (g) => { const x = r.teams.querySelector(".seg").scrollLeft; r.group = g; drawPicker(r); r.teams.querySelector(".seg").scrollLeft = x; }) : null,
+          h("div", { class: "crests" }, T.TEAMS[r.group].map((t) => h("button", { type: "button", "aria-pressed": String(r.home === t.name), onclick: () => {
+            if (r.home === t.name) r.home = null;
+            else if (!r.home) r.home = t.name;
+            else { r.event.value = `${r.home} - ${t.name}`; r.selection.value = ""; r.home = null; r.open = false; r.player = null; r.competition.value = ["Europe", "Autres clubs", "Sélections"].includes(r.group) ? "" : r.group; }
+            drawPicker(r);
+            if (!r.open) r.picks.querySelector("button")?.focus({ preventScroll: true });
+          } }, crest(t.name, sport), h("span", {}, t.name)))),
+        ].filter(Boolean));
+      }
+      drawPicks(r);
+    }
+    /** Étape 2 : choisir le pari à partir des blasons. */
+    function drawPicks(r) {
+      const sport = r.sport.value, pair = !r.open && T.split(r.event.value);
+      if (!pair) return r.picks.replaceChildren();
+      const { main, more } = T.picks(...pair, sport);
+      const button = (p) => h("button", { type: "button", "data-bet": true, "aria-pressed": String(r.selection.value === p.selection), onclick: () => {
+        r.selection.value = p.selection;
+        if (kind === "single") market.value = p.market;
+        drawPicks(r);
+        [...r.picks.querySelectorAll("button")].find((x) => x.getAttribute("aria-pressed") === "true")?.focus({ preventScroll: true });
+      } }, p.side === 0 || p.side === 1 ? crest(pair[p.side], sport) : p.side === null ? h("b", { class: "nul" }, "N") : null, h("span", {}, p.label));
+      r.picks.replaceChildren(h("p", { class: "ask" }, main.length > 2 ? "Ton pari" : "Qui gagne ?"),
+        h("div", { class: "picks", style: `--n:${main.length}` }, main.map((p) => button(p))),
+        ...(more.length ? [h("div", { class: "more" }, more.map((p) => button(p)))] : []),
+        ...playerPicks(r, pair, sport));
+    }
     const single = legRow(base);
     let legs = base.legs.length ? base.legs.map(legRow) : [legRow(base.kind === "combo" ? {} : base), legRow()];
     const importedCombo = base.kind === "combo" && !base.legs.length;
     if (importedCombo) legs = [];
     const readLeg = (r) => ({ sport: r.sport.value, competition: r.competition.value.trim(), event: r.event.value.trim(), selection: r.selection.value.trim(), odds: C.parseNum(r.odds.value), status: r.status.value });
     const readLegs = () => legs.map(readLeg);
+
+    /** Paris sur un joueur : type de performance, puis joueur des deux équipes ou nom libre. */
+    function playerPicks(r, pair, sport) {
+      const types = T.PLAYER_BETS[sport];
+      if (!types) return [];
+      const head = [h("p", { class: "ask" }, "Ou un joueur"), h("div", { class: "more" }, types.map(([t]) => h("button", { type: "button", "aria-pressed": String(r.player === t), onclick: () => {
+        r.player = r.player === t ? null : t;
+        drawPicks(r);
+        [...r.picks.querySelectorAll(".more button")].find((x) => x.textContent === t)?.focus({ preventScroll: true });
+      } }, t)))];
+      const type = types.find(([t]) => t === r.player);
+      if (!type) return head;
+      const choose = (name) => { r.selection.value = sport === "Basketball" ? `${name} : ${type[1]}` : `${name} ${type[1]}`; if (kind === "single") market.value = type[2]; r.picks.querySelectorAll("[data-bet]").forEach((b) => b.setAttribute("aria-pressed", "false")); fillList(); };
+      const list = h("div", { class: "players" }), squads = pair.map((n) => T.squad(n, sport));
+      const search = h("input", { type: "search", "aria-label": "Chercher un joueur", placeholder: squads.some(Boolean) ? "Chercher ou taper un nom" : "Nom du joueur", oninput: () => fillList() });
+      search.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); list.querySelector("button")?.click(); } });
+      const chip = (name, label = name) => h("button", { type: "button", "aria-pressed": String(r.selection.value.startsWith(name + " ") && r.selection.value.endsWith(type[1])), onclick: () => choose(name) }, label);
+      function fillList() {
+        const q = T.norm(search.value), top = list.scrollTop;
+        const blocks = squads.map((s, i) => {
+          const rows = (s || []).map((names, k) => [["Gardiens", "Défenseurs", "Milieux", "Attaquants"][k], names.filter((n) => T.norm(n).includes(q))]).reverse().filter(([, names]) => names.length);
+          return rows.length ? h("div", {}, h("p", { class: "team" }, crest(pair[i], sport), pair[i]), rows.map(([label, names]) => [h("p", { class: "small muted" }, label), h("div", { class: "more" }, names.map((n) => chip(n)))])) : null;
+        }).filter(Boolean);
+        const typed = search.value.trim();
+        list.replaceChildren(...blocks, ...(typed && !blocks.length ? [h("div", { class: "more" }, chip(typed, `Choisir « ${typed} »`))] : []));
+        list.scrollTop = top;
+        list.hidden = !list.childNodes.length;
+      }
+      fillList();
+      return [...head, search, list, squads.some(Boolean) ? h("p", { class: "small muted" }, "Effectifs de la saison 2025-26 : si un joueur manque, tape son nom.") : ""].filter(Boolean);
+    }
 
     const market = h("input", { value: base.market || "", list: "dl-market", placeholder: "Résultat (1N2)" });
     const stake = dec(base.stake, "10", { oninput: () => sync() });
@@ -455,6 +597,7 @@
     }
     function drawTop() {
       const legFields = (r, n) => h("div", { class: "fields" },
+        h("div", { class: "wide" }, r.zone),
         field("Rencontre", r.event), field("Pari", r.selection),
         n == null ? null : field("Cote", r.odds), n == null ? null : field("Résultat", r.status),
         field("Sport", r.sport), field("Compétition", r.competition));
@@ -473,6 +616,7 @@
     const kinds = h("div", {});
     const drawKinds = () => kinds.replaceChildren(seg("Format du pari", [["single", "Simple"], ["combo", "Combiné"]], kind, (v) => {
       if (v === "combo" && kind === "single" && legs[0]) for (const k of ["sport", "competition", "event", "selection", "odds"]) if (!legs[0][k].value || k === "sport") legs[0][k].value = single[k].value;
+      if (v === "combo" && kind === "single" && legs[0]) { legs[0].open = single.open; drawPicker(legs[0]); }
       kind = v; drawKinds(); drawTop(); recalc();
     }));
     drawKinds(); drawTop(); sync();
@@ -519,7 +663,7 @@
       ) : h("button", { class: "btn", type: "button", onclick: () => sheet.close() }, "Annuler"),
       h("button", { class: "btn main" }, bet ? "Enregistrer" : "Ajouter le pari"),
     ], submit);
-    if (!bet) single.event.focus();
+    if (!bet) sheet.querySelector(".crests button, .pickzone button, input")?.focus({ preventScroll: true });
   }
 
   function bankForm(b) {
@@ -570,6 +714,22 @@
       let text;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { text = new TextDecoder("windows-1252").decode(buf); }
       try { use(text); } catch (e) { toast(e instanceof SyntaxError ? "Fichier illisible." : e.message); }
+    });
+    input.click();
+  }
+  /** Image réduite à 96 px : légère à stocker, et réencodée donc sans contenu actif. */
+  function pickImage(use) {
+    const input = h("input", { type: "file", accept: "image/*" });
+    input.addEventListener("change", () => {
+      const img = new Image(), src = URL.createObjectURL(input.files[0]);
+      img.onload = () => {
+        const c = h("canvas", { width: 96, height: 96 }), w = img.naturalWidth || 96, ht = img.naturalHeight || 96, k = Math.min(96 / w, 96 / ht);
+        c.getContext("2d").drawImage(img, (96 - w * k) / 2, (96 - ht * k) / 2, w * k, ht * k);
+        URL.revokeObjectURL(src);
+        use(c.toDataURL("image/png"));
+      };
+      img.onerror = () => { URL.revokeObjectURL(src); toast("Cette image ne peut pas être lue."); };
+      img.src = src;
     });
     input.click();
   }
@@ -649,7 +809,7 @@
     // Redessiner ne doit pas faire perdre le focus clavier.
     const ref = document.activeElement, key = ref && app.contains(ref) && (ref.getAttribute("aria-label") || ref.textContent);
     app.replaceChildren(h("div", { class: "shell" },
-      h("header", { class: "side" },
+      h("header", { class: "side pitch" },
         h("div", { class: "brand" }, h("img", { src: "./icon.svg", alt: "" }), "Cotelog"),
         addButton(),
         h("nav", { class: "nav", "aria-label": "Navigation" }, Object.entries(ROUTES).map(([k, [t, i]]) => h("a", { href: "#" + k, "aria-current": k === route ? "page" : null }, icon(i), t))),
