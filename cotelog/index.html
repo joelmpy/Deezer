@@ -7,6 +7,10 @@
     <meta name="description" content="Enregistre tes paris sportifs, suis ta bankroll et analyse ton ROI. Tes données restent sur ton appareil." />
     <meta name="theme-color" content="#f2f7ee" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#071714" media="(prefers-color-scheme: dark)" />
+    <script>
+      // Sans « / » final, les fichiers seraient cherchés dans le dossier parent.
+      if (!/(\/|\.html)$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
