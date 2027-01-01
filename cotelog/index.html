@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Cotelog : suivi de paris sportifs</title>
+    <meta name="description" content="Enregistre tes paris sportifs, suis ta bankroll et analyse ton ROI. Tes données restent sur ton appareil." />
+    <meta name="theme-color" content="#f3f5f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e121a" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./calc.js" defer></script>
+    <script src="./charts.js" defer></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <dialog id="sheet"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="tip" aria-hidden="true" hidden></div>
+    <noscript>Cotelog a besoin de JavaScript pour fonctionner.</noscript>
+  </body>
+</html>
